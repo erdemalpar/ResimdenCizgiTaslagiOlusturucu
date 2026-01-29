@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ülke Sınırı WKT Oluşturucu - CRS Destekli</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .canvas-container {
+            max-width: 100%;
+            overflow: auto;
+            border-radius: 12px;
+            box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1);
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+        }
+        canvas {
+            display: block;
+            margin: 0 auto;
+            max-width: 100%;
+            image-rendering: auto;
+        }
+        .drop-zone {
+            border: 2px dashed #cbd5e1;
+            transition: all 0.3s ease;
+        }
+        .drop-zone.active {
+            border-color: #3b82f6;
+            background-color: #eff6ff;
+        }
+        #wktOutput {
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 11px;
+            line-height: 1.4;
+            resize: vertical;
+            background: #0f172a;
+            color: #4ade80;
+        }
+        .control-card {
+            background: white;
+            padding: 1.25rem;
+            border-radius: 1rem;
+            box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1);
+        }
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 40px;
+            height: 20px;
+        }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider-toggle {
+            position: absolute;
+            cursor: pointer;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background-color: #cbd5e1;
+            transition: .4s;
+            border-radius: 20px;
+        }
+        .slider-toggle:before {
+            position: absolute;
+            content: "";
+            height: 14px; width: 14px;
+            left: 3px; bottom: 3px;
+            background-color: white;
+            transition: .4s;
+            border-radius: 50%;
+        }
+        input:checked + .slider-toggle { background-color: #3b82f6; }
+        input:checked + .slider-toggle:before { transform: translateX(20px); }
+        
+        input[type="number"]::-webkit-inner-spin-button, 
+        input[type="number"]::-webkit-outer-spin-button { 
+            -webkit-appearance: none; 
+            margin: 0; 
+        }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen font-sans text-slate-900">
+
+    <div class="max-w-7xl mx-auto px-4 py-8">
+        <div class="text-center mb-8">
+            <h1 class="text-3xl font-extrabold text-slate-800 mb-2 tracking-tight">Coğrafi Sınır & WKT Dönüştürücü</h1>
+            <p class="text-slate-500 max-w-2xl mx-auto text-sm italic">Haritaları ITRF96 (4326) veya TUREF (5255) koordinat sistemlerinde WKT'ye dönüştürün.</p>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
+            
+            <!-- Sol Panel: Kontroller -->
+            <div class="lg:col-span-1 space-y-4">
+                
+                <!-- CRS & Referans Paneli -->
+                <div class="control-card border border-blue-100 bg-blue-50/30">
+                    <h3 class="font-bold text-blue-800 border-b border-blue-100 pb-2 mb-4 text-xs uppercase flex items-center gap-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                        Koordinat Sistemi (CRS)
+                    </h3>
+                    
+                    <div class="space-y-3">
+                        <div>
+                            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Projeksiyon</label>
+                            <select id="crsSelector" class="w-full p-2 text-sm border border-slate-200 rounded-lg bg-white focus:ring-2 focus:ring-blue-500">
+                                <option value="ITRF96" selected>ITRF96 / EPSG:4326 (Lat/Lon)</option>
+                                <option value="TUREF">TUREF / EPSG:5255 (Metre)</option>
+                                <option value="PIXEL">Piksel Koordinatları</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Çıktı Formatı</label>
+                            <select id="outputTypeSelector" class="w-full p-2 text-sm border border-slate-200 rounded-lg bg-white focus:ring-2 focus:ring-blue-500">
+                                <option value="MULTIPOLYGON" selected>MultiPolygon (Alan)</option>
+                                <option value="MULTIPOINT">MultiPoint (Nokta Bulutu)</option>
+                            </select>
+                        </div>
+
+                        <div id="georefInputs" class="space-y-3 pt-2">
+                            <p class="text-[10px] text-blue-600 font-medium italic border-t pt-2">Görsel Köşe Koordinatları:</p>
+                            <div class="grid grid-cols-2 gap-2">
+                                <div>
+                                    <label class="block text-[9px] text-slate-400">Sol-Üst X (Boylam)</label>
+                                    <input type="number" id="boundLeft" value="26.0" step="0.000001" class="w-full p-1.5 text-xs border rounded-md">
+                                </div>
+                                <div>
+                                    <label class="block text-[9px] text-slate-400">Sol-Üst Y (Enlem)</label>
+                                    <input type="number" id="boundTop" value="42.0" step="0.000001" class="w-full p-1.5 text-xs border rounded-md">
+                                </div>
+                                <div>
+                                    <label class="block text-[9px] text-slate-400">Sağ-Alt X (Boylam)</label>
+                                    <input type="number" id="boundRight" value="45.0" step="0.000001" class="w-full p-1.5 text-xs border rounded-md">
+                                </div>
+                                <div>
+                                    <label class="block text-[9px] text-slate-400">Sağ-Alt Y (Enlem)</label>
+                                    <input type="number" id="boundBottom" value="36.0" step="0.000001" class="w-full p-1.5 text-xs border rounded-md">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Analiz Ayarları -->
+                <div class="control-card space-y-4 border border-slate-200">
+                    <h3 class="font-bold text-slate-700 border-b pb-2 text-xs uppercase">Analiz Ayarları</h3>
+                    
+                    <div class="flex items-center justify-between">
+                        <label class="text-xs font-semibold text-slate-600">Sadece Dış Hat</label>
+                        <label class="switch">
+                            <input type="checkbox" id="onlyOuterToggle" checked>
+                            <span class="slider-toggle"></span>
+                        </label>
+                    </div>
+
+                    <div>
+                        <div class="flex justify-between mb-1">
+                            <label class="text-[10px] font-bold text-slate-500 uppercase tracking-tight">Eşik (Hassasiyet)</label>
+                            <span id="thresholdVal" class="text-xs text-blue-600 font-bold">50</span>
+                        </div>
+                        <input type="range" id="thresholdSlider" min="5" max="200" value="50" class="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600">
+                    </div>
+
+                    <div>
+                        <div class="flex justify-between mb-1">
+                            <label class="text-[10px] font-bold text-slate-500 uppercase tracking-tight">Sadeleştirme</label>
+                            <span id="simplifyVal" class="text-xs text-green-600 font-bold">1.0</span>
+                        </div>
+                        <input type="range" id="simplifySlider" min="0" max="8" step="0.1" value="1.0" class="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-green-600">
+                    </div>
+
+                    <div>
+                        <div class="flex justify-between mb-1">
+                            <label class="text-[10px] font-bold text-slate-500 uppercase tracking-tight">Küçük Nesne Filtresi</label>
+                            <span id="noiseVal" class="text-xs text-orange-600 font-bold">40</span>
+                        </div>
+                        <input type="range" id="noiseFilterSlider" min="1" max="500" value="40" class="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-orange-600">
+                    </div>
+
+                    <div class="pt-2 space-y-2">
+                        <button id="downloadBtn" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 rounded-lg transition-all hidden text-xs">
+                            Sınırı PNG İndir
+                        </button>
+                        <button id="resetBtn" class="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2 rounded-lg transition-all hidden text-xs">
+                            Sıfırla
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Sağ Panel: Görüntüleme ve WKT -->
+            <div class="lg:col-span-3 space-y-6">
+                
+                <div id="dropZone" class="drop-zone bg-white p-12 rounded-2xl text-center cursor-pointer shadow-sm border-2 border-dashed border-slate-300">
+                    <input type="file" id="imageInput" accept="image/*" class="hidden">
+                    <div class="space-y-4">
+                        <div class="bg-blue-50 w-16 h-16 rounded-full flex items-center justify-center mx-auto text-blue-500 text-2xl">🌍</div>
+                        <div>
+                            <p class="text-slate-700 font-bold text-lg">Ülke/Bölge Haritasını Yükleyin</p>
+                            <p class="text-slate-400 text-sm">Dosya sürükleyin veya yapıştırın</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="resultContainer" class="hidden space-y-6">
+                    <!-- Canvases Grid -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+                        <div class="space-y-2">
+                            <h4 class="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Görsel Kaynağı</h4>
+                            <div class="canvas-container"><canvas id="originalCanvas"></canvas></div>
+                        </div>
+                        <div class="space-y-2">
+                            <h4 class="text-[10px] font-black text-blue-500 uppercase tracking-widest px-1">Tespit Edilen Vektör</h4>
+                            <div class="canvas-container border-2 border-blue-500/10"><canvas id="outlineCanvas"></canvas></div>
+                        </div>
+                        <div class="space-y-2">
+                            <h4 class="text-[10px] font-black text-orange-500 uppercase tracking-widest px-1">Nokta Bulutu Görünümü</h4>
+                            <div class="canvas-container border-2 border-orange-500/10 bg-slate-50"><canvas id="pointCloudCanvas"></canvas></div>
+                        </div>
+                    </div>
+
+                    <div class="bg-slate-900 rounded-2xl p-5 shadow-2xl border border-slate-700">
+                        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-4">
+                            <div>
+                                <h3 id="wktTitle" class="font-bold text-white text-base">WKT Çıktısı</h3>
+                                <p id="wktStatus" class="text-slate-400 text-[10px] mt-0.5">Dönüştürmek için butona basın...</p>
+                            </div>
+                            <div class="flex gap-2 w-full sm:w-auto">
+                                <button id="generateWktBtn" class="flex-1 sm:flex-none bg-green-500 hover:bg-green-600 text-white text-[11px] font-black py-2.5 px-5 rounded-xl transition-all uppercase tracking-tight">
+                                    WKT ÜRET
+                                </button>
+                                <button id="copyWktBtn" class="flex-1 sm:flex-none bg-slate-700 hover:bg-slate-600 text-white text-[11px] font-black py-2.5 px-5 rounded-xl transition-all hidden uppercase tracking-tight">
+                                    KOPYALA
+                                </button>
+                            </div>
+                        </div>
+                        <textarea id="wktOutput" readonly class="w-full h-64 p-4 border border-slate-700 rounded-xl focus:outline-none" placeholder="Koordinat verisi burada görünecek..."></textarea>
+                        <div class="flex justify-between mt-2">
+                            <span id="vertexCount" class="text-[9px] text-slate-500 font-mono"></span>
+                            <span id="crsLabel" class="text-[9px] text-blue-400 font-mono font-bold uppercase"></span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const imageInput = document.getElementById('imageInput'), 
+              dropZone = document.getElementById('dropZone'), 
+              originalCanvas = document.getElementById('originalCanvas'), 
+              outlineCanvas = document.getElementById('outlineCanvas'), 
+              pointCloudCanvas = document.getElementById('pointCloudCanvas'),
+              thresholdSlider = document.getElementById('thresholdSlider'), 
+              noiseFilterSlider = document.getElementById('noiseFilterSlider'), 
+              simplifySlider = document.getElementById('simplifySlider'), 
+              onlyOuterToggle = document.getElementById('onlyOuterToggle'), 
+              downloadBtn = document.getElementById('downloadBtn'), 
+              resetBtn = document.getElementById('resetBtn'), 
+              resultContainer = document.getElementById('resultContainer'), 
+              wktOutput = document.getElementById('wktOutput'), 
+              copyWktBtn = document.getElementById('copyWktBtn'), 
+              generateWktBtn = document.getElementById('generateWktBtn'), 
+              wktStatus = document.getElementById('wktStatus'), 
+              vertexCountDisplay = document.getElementById('vertexCount'), 
+              crsSelector = document.getElementById('crsSelector'), 
+              crsLabel = document.getElementById('crsLabel'), 
+              wktTitle = document.getElementById('wktTitle'), 
+              outputTypeSelector = document.getElementById('outputTypeSelector');
+        
+        const bLeft = document.getElementById('boundLeft'), 
+              bTop = document.getElementById('boundTop'), 
+              bRight = document.getElementById('boundRight'), 
+              bBottom = document.getElementById('boundBottom');
+
+        let originalImage = null, currentEdgeMap = null;
+
+        const updateVal = (id, val) => document.getElementById(id).innerText = val;
+        
+        thresholdSlider.oninput = (e) => { updateVal('thresholdVal', e.target.value); processImage(); };
+        noiseFilterSlider.oninput = (e) => { updateVal('noiseVal', e.target.value); processImage(); };
+        simplifySlider.oninput = (e) => { updateVal('simplifyVal', e.target.value); processImage(); };
+        
+        crsSelector.onchange = () => {
+            crsLabel.innerText = crsSelector.value;
+            if (crsSelector.value === "TUREF") {
+                bLeft.value = 400000; bTop.value = 4600000;
+                bRight.value = 600000; bBottom.value = 4400000;
+            } else if (crsSelector.value === "ITRF96") {
+                bLeft.value = 26.0; bTop.value = 42.0;
+                bRight.value = 45.0; bBottom.value = 36.0;
+            }
+        };
+
+        dropZone.onclick = () => imageInput.click();
+        dropZone.ondragover = (e) => { e.preventDefault(); dropZone.classList.add('active'); };
+        dropZone.ondragleave = () => dropZone.classList.remove('active');
+        dropZone.ondrop = (e) => { e.preventDefault(); dropZone.classList.remove('active'); handleImage(e.dataTransfer.files[0]); };
+        imageInput.onchange = (e) => handleImage(e.target.files[0]);
+        window.onpaste = (e) => {
+            const items = (e.clipboardData || e.originalEvent.clipboardData).items;
+            for (let i of items) if (i.kind === 'file' && i.type.startsWith('image/')) handleImage(i.getAsFile());
+        };
+
+        function handleImage(file) {
+            if (!file || !file.type.startsWith('image/')) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    originalImage = img;
+                    setupCanvases();
+                    processImage();
+                    dropZone.classList.add('hidden');
+                    resultContainer.classList.remove('hidden');
+                    downloadBtn.classList.remove('hidden');
+                    resetBtn.classList.remove('hidden');
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function setupCanvases() {
+            const maxDim = 1200;
+            let w = originalImage.width, h = originalImage.height;
+            if (w > maxDim || h > maxDim) {
+                const ratio = Math.min(maxDim/w, maxDim/h);
+                w *= ratio; h *= ratio;
+            }
+            originalCanvas.width = outlineCanvas.width = pointCloudCanvas.width = w;
+            originalCanvas.height = outlineCanvas.height = pointCloudCanvas.height = h;
+            originalCanvas.getContext('2d', { willReadFrequently: true }).drawImage(originalImage, 0, 0, w, h);
+        }
+
+        function processImage() {
+            if (!originalImage) return;
+            const w = originalCanvas.width, h = originalCanvas.height;
+            const ctxO = originalCanvas.getContext('2d'), ctxOut = outlineCanvas.getContext('2d');
+            const data = ctxO.getImageData(0, 0, w, h).data;
+            const threshold = parseInt(thresholdSlider.value);
+            const minSize = parseInt(noiseFilterSlider.value);
+
+            const edges = new Uint8Array(w * h);
+            const gray = new Uint8Array(w * h);
+            for (let i = 0; i < data.length; i += 4) gray[i/4] = data[i]*0.299 + data[i+1]*0.587 + data[i+2]*0.114;
+
+            const gx = [-1, 0, 1, -2, 0, 2, -1, 0, 1], gy = [-1, -2, -1, 0, 0, 0, 1, 2, 1];
+            for (let y = 1; y < h-1; y++) {
+                for (let x = 1; x < w-1; x++) {
+                    let rx = 0, ry = 0;
+                    for (let ky = -1; ky <= 1; ky++) {
+                        for (let kx = -1; kx <= 1; kx++) {
+                            const v = gray[(y+ky)*w + (x+kx)];
+                            rx += v * gx[(ky+1)*3 + kx+1];
+                            ry += v * gy[(ky+1)*3 + kx+1];
+                        }
+                    }
+                    if (Math.sqrt(rx*rx + ry*ry) > threshold) edges[y*w + x] = 1;
+                }
+            }
+
+            const filtered = filterComponents(edges, w, h, minSize);
+            currentEdgeMap = onlyOuterToggle.checked ? filterOuter(filtered, w, h) : filtered;
+
+            const outImg = ctxOut.createImageData(w, h);
+            for (let i = 0; i < currentEdgeMap.length; i++) {
+                const idx = i * 4;
+                if (currentEdgeMap[i]) {
+                    outImg.data[idx] = 37; outImg.data[idx+1] = 99; outImg.data[idx+2] = 235; outImg.data[idx+3] = 255;
+                } else {
+                    outImg.data[idx] = 255; outImg.data[idx+1] = 255; outImg.data[idx+2] = 255; outImg.data[idx+3] = 255;
+                }
+            }
+            ctxOut.putImageData(outImg, 0, 0);
+            
+            // Nokta bulutu tuvalini temizle
+            const pCtx = pointCloudCanvas.getContext('2d');
+            pCtx.clearRect(0, 0, w, h);
+
+            wktOutput.value = ""; copyWktBtn.classList.add('hidden');
+            vertexCountDisplay.innerText = "";
+            wktStatus.innerText = "Hazır. WKT için butona basın.";
+        }
+
+        function filterComponents(map, w, h, min) {
+            const visited = new Uint8Array(w * h), res = new Uint8Array(w * h);
+            for (let i = 0; i < map.length; i++) {
+                if (map[i] && !visited[i]) {
+                    const comp = [], stack = [i]; visited[i] = 1;
+                    while (stack.length > 0) {
+                        const c = stack.pop(); comp.push(c);
+                        const cx = c % w, cy = (c/w)|0;
+                        for (let dy = -1; dy <= 1; dy++) {
+                            for (let dx = -1; dx <= 1; dx++) {
+                                const nx = cx+dx, ny = cy+dy;
+                                const ni = ny*w + nx;
+                                if (nx>=0 && nx<w && ny>=0 && ny<h && map[ni] && !visited[ni]) { visited[ni] = 1; stack.push(ni); }
+                            }
+                        }
+                    }
+                    if (comp.length >= min) for (let idx of comp) res[idx] = 1;
+                }
+            }
+            return res;
+        }
+
+        function filterOuter(map, w, h) {
+            const bg = new Uint8Array(w * h), stack = [];
+            // w ve h parametrelerini doğrudan kullanıyoruz
+            for (let x = 0; x < w; x++) { if (!map[x]) stack.push(x); if (!map[(h-1)*w+x]) stack.push((h-1)*w+x); }
+            for (let y = 0; y < h; y++) { if (!map[y*w]) stack.push(y*w); if (!map[y*w+w-1]) stack.push(y*w+w-1); }
+            
+            while (stack.length > 0) {
+                const c = stack.pop(); if (bg[c]) continue; bg[c] = 1;
+                const cx = c % w, cy = (c/w)|0;
+                for (let [dx, dy] of [[0,1],[0,-1],[1,0],[-1,0]]) {
+                    const nx = cx+dx, ny = cy+dy;
+                    if (nx>=0 && nx<w && ny>=0 && ny<h && !map[ny*w+nx] && !bg[ny*w+nx]) stack.push(ny*w+nx);
+                }
+            }
+            const out = new Uint8Array(w * h);
+            for (let i = 0; i < map.length; i++) {
+                if (map[i]) {
+                    const cx = i % w, cy = (i/w)|0;
+                    let near = false;
+                    for (let dy = -1; dy <= 1; dy++) {
+                        for (let dx = -1; dx <= 1; dx++) {
+                            const nx = cx+dx, ny = cy+dy;
+                            if (nx>=0 && nx<w && ny>=0 && ny<h && bg[ny*w+nx]) { near = true; break; }
+                        }
+                        if (near) break;
+                    }
+                    if (near) out[i] = 1;
+                }
+            }
+            return out;
+        }
+
+        function simplifyPath(points, epsilon) {
+            if (points.length < 3) return points;
+            let dmax = 0, index = 0;
+            for (let i = 1; i < points.length - 1; i++) {
+                const d = distToSegment(points[i], points[0], points[points.length-1]);
+                if (d > dmax) { dmax = d; index = i; }
+            }
+            if (dmax > epsilon) {
+                const res1 = simplifyPath(points.slice(0, index + 1), epsilon);
+                const res2 = simplifyPath(points.slice(index), epsilon);
+                return res1.slice(0, res1.length - 1).concat(res2);
+            }
+            return [points[0], points[points.length - 1]];
+        }
+
+        function distToSegment(p, v, w) {
+            const l2 = Math.pow(v[0]-w[0], 2) + Math.pow(v[1]-w[1], 2);
+            if (l2 === 0) return Math.sqrt(Math.pow(p[0]-v[0], 2) + Math.pow(p[1]-v[1], 2));
+            let t = ((p[0]-v[0])*(w[0]-v[0]) + (p[1]-v[1])*(w[1]-v[1])) / l2;
+            t = Math.max(0, Math.min(1, t));
+            return Math.sqrt(Math.pow(p[0] - (v[0]+t*(w[0]-v[0])), 2) + Math.pow(p[1] - (v[1]+t*(w[1]-v[1])), 2));
+        }
+
+        function traceContour(startIdx, map, visited, w, h) {
+            let cx = startIdx % w, cy = (startIdx/w)|0, startPos = [cx, cy], current = [cx, cy], prev = [cx - 1, cy], points = [startPos];
+            const neighbors = [[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1]];
+            let limit = 20000, count = 0;
+            while (count < limit) {
+                count++;
+                let dirIdx = 0;
+                for (let i = 0; i < 8; i++) if (current[0] + neighbors[i][0] === prev[0] && current[1] + neighbors[i][1] === prev[1]) { dirIdx = i; break; }
+                let found = false;
+                for (let i = 1; i <= 8; i++) {
+                    const n = neighbors[(dirIdx + i) % 8], nx = current[0] + n[0], ny = current[1] + n[1];
+                    if (nx>=0 && nx<w && ny>=0 && ny<h && map[ny*w+nx]) {
+                        prev = [current[0], current[1]]; current = [nx, ny]; visited[ny*w+nx] = 1;
+                        if (current[0] === startPos[0] && current[1] === startPos[1]) { found = true; break; }
+                        points.push([nx, ny]); found = true; break;
+                    }
+                }
+                if (!found || (current[0] === startPos[0] && current[1] === startPos[1])) break;
+            }
+            return points;
+        }
+
+        function transformCoord(px, py, w, h) {
+            const type = crsSelector.value;
+            if (type === "PIXEL") return `${px.toFixed(1)} ${(-py).toFixed(1)}`;
+            const xMin = parseFloat(bLeft.value), yMax = parseFloat(bTop.value);
+            const xMax = parseFloat(bRight.value), yMin = parseFloat(bBottom.value);
+            const realX = xMin + (px / w) * (xMax - xMin);
+            const realY = yMax - (py / h) * (yMax - yMin);
+            return `${realX.toFixed(7)} ${realY.toFixed(7)}`;
+        }
+
+        async function generateWKT() {
+            if (!currentEdgeMap) return;
+            const outputMode = outputTypeSelector.value;
+            generateWktBtn.disabled = true; wktStatus.innerText = `${outputMode} hesaplanıyor...`;
+            
+            setTimeout(() => {
+                const w = originalCanvas.width, h = originalCanvas.height;
+                const visited = new Uint8Array(w * h), polygons = [];
+                const pointCloud = [];
+                const allPointsForCanvas = [];
+                const epsilon = parseFloat(simplifySlider.value);
+                let totalVertices = 0;
+
+                for (let i = 0; i < currentEdgeMap.length; i++) {
+                    if (currentEdgeMap[i] && !visited[i]) {
+                        let path = traceContour(i, currentEdgeMap, visited, w, h);
+                        if (path.length > 3) {
+                            const simplePath = simplifyPath(path, epsilon);
+                            if (simplePath.length > 2) {
+                                totalVertices += simplePath.length;
+                                
+                                simplePath.forEach(p => {
+                                    allPointsForCanvas.push(p);
+                                    if (outputMode === "MULTIPOINT") {
+                                        pointCloud.push(`${transformCoord(p[0], p[1], w, h)}`);
+                                    }
+                                });
+
+                                if (outputMode === "MULTIPOLYGON") {
+                                    const wktPart = simplePath.map(p => transformCoord(p[0], p[1], w, h)).join(", ");
+                                    const first = transformCoord(simplePath[0][0], simplePath[0][1], w, h);
+                                    polygons.push(`((${wktPart}, ${first}))`);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Nokta Bulutu Tuvaline Çiz
+                const pCtx = pointCloudCanvas.getContext('2d');
+                pCtx.clearRect(0, 0, w, h);
+                pCtx.fillStyle = '#f97316'; // Turuncu noktalar
+                allPointsForCanvas.forEach(p => {
+                    pCtx.beginPath();
+                    pCtx.arc(p[0], p[1], 1.5, 0, Math.PI * 2);
+                    pCtx.fill();
+                });
+
+                if (outputMode === "MULTIPOLYGON") {
+                    wktOutput.value = polygons.length > 0 ? `MULTIPOLYGON (${polygons.join(", ")})` : "";
+                } else {
+                    wktOutput.value = pointCloud.length > 0 ? `MULTIPOINT (${pointCloud.join(", ")})` : "";
+                }
+
+                if (wktOutput.value) {
+                    copyWktBtn.classList.remove('hidden');
+                    wktStatus.innerText = `Dönüştürme tamamlandı.`;
+                    vertexCountDisplay.innerText = `Toplam Nokta: ${totalVertices}`;
+                } else {
+                    wktStatus.innerText = "Sınır bulunamadı.";
+                }
+                generateWktBtn.disabled = false;
+            }, 50);
+        }
+
+        generateWktBtn.onclick = generateWKT;
+        copyWktBtn.onclick = () => { wktOutput.select(); document.execCommand('copy'); const old = copyWktBtn.innerText; copyWktBtn.innerText = "KOPYALANDI!"; setTimeout(() => copyWktBtn.innerText = old, 2000); };
+        resetBtn.onclick = () => location.reload();
+        onlyOuterToggle.onchange = processImage;
+        downloadBtn.onclick = () => { const l = document.createElement('a'); l.download = 'ulke-siniri.png'; l.href = outlineCanvas.toDataURL(); l.click(); };
+        
+        crsLabel.innerText = "ITRF96";
+    </script>
+</body>
+</html>
